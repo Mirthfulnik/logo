@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Watermark Manager - Добавление водяных знаков</title>
+    <script async src="https://cdn.jsdelivr.net/npm/ffmpeg@0.12.6/dist/ffmpeg.min.js"></script>
+    <style>
+        :root {
+            --color-white: rgba(255, 255, 255, 1);
+            --color-black: rgba(0, 0, 0, 1);
+            --color-cream-50: rgba(252, 252, 249, 1);
+            --color-gray-200: rgba(245, 245, 245, 1);
+            --color-gray-300: rgba(167, 169, 169, 1);
+            --color-gray-400: rgba(119, 124, 124, 1);
+            --color-slate-500: rgba(98, 108, 113, 1);
+            --color-slate-900: rgba(19, 52, 59, 1);
+            --color-teal-500: rgba(33, 128, 141, 1);
+            --color-teal-600: rgba(29, 116, 128, 1);
+            --color-teal-700: rgba(26, 104, 115, 1);
+            --color-red-500: rgba(192, 21, 47, 1);
+            
+            --color-background: var(--color-cream-50);
+            --color-surface: var(--color-white);
+            --color-text: var(--color-slate-900);
+            --color-text-secondary: var(--color-slate-500);
+            --color-primary: var(--color-teal-500);
+            --color-primary-hover: var(--color-teal-600);
+            --color-border: rgba(94, 82, 64, 0.2);
+            --color-error: var(--color-red-500);
+            
+            --radius-base: 8px;
+            --radius-lg: 12px;
+            --space-8: 8px;
+            --space-12: 12px;
+            --space-16: 16px;
+            --space-20: 20px;
+            --space-24: 24px;
+            --space-32: 32px;
+            --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.04);
+            --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.04);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background-color: var(--color-background);
+            color: var(--color-text);
+        }
+
+        body {
+            padding: var(--space-20);
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: var(--space-32);
+        }
+
+        h1 {
+            margin: 0 0 var(--space-8) 0;
+            font-size: 28px;
+            font-weight: 600;
+        }
+
+        .subtitle {
+            color: var(--color-text-secondary);
+            margin: 0;
+            font-size: 14px;
+        }
+
+        .form-section {
+            background: var(--color-surface);
+            border-radius: var(--radius-lg);
+            border: 1px solid var(--color-border);
+            padding: var(--space-24);
+            margin-bottom: var(--space-24);
+            box-shadow: var(--shadow-sm);
+        }
+
+        .form-section h2 {
+            margin: 0 0 var(--space-16) 0;
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--color-slate-900);
+        }
+
+        .form-group {
+            margin-bottom: var(--space-20);
+        }
+
+        .form-group:last-child {
+            margin-bottom: 0;
+        }
+
+        label {
+            display: block;
+            margin-bottom: var(--space-8);
+            font-weight: 500;
+            font-size: 14px;
+            color: var(--color-text);
+        }
+
+        .file-input-wrapper {
+            position: relative;
+            display: inline-block;
+            width: 100%;
+        }
+
+        input[type="file"],
+        input[type="color"],
+        select {
+            width: 100%;
+            padding: var(--space-12) var(--space-12);
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius-base);
+            font-size: 14px;
+            background-color: var(--color-surface);
+            color: var(--color-text);
+            cursor: pointer;
+        }
+
+        input[type="file"] {
+            padding: var(--space-12);
+        }
+
+        select {
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23134252' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right var(--space-12) center;
+            background-size: 16px;
+            padding-right: var(--space-32);
+        }
+
+        .controls-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: var(--space-16);
+        }
+
+        .controls-grid.full {
+            grid-template-columns: 1fr;
+        }
+
+        .position-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: var(--space-8);
+            margin-top: var(--space-12);
+        }
+
+        .position-btn {
+            padding: var(--space-12);
+            border: 1px solid var(--color-border);
+            background: var(--color-surface);
+            border-radius: var(--radius-base);
+            cursor: pointer;
+            font-size: 12px;
+            color: var(--color-text);
+            transition: all 150ms ease;
+        }
+
+        .position-btn:hover {
+            border-color: var(--color-primary);
+            background: rgba(33, 128, 141, 0.05);
+        }
+
+        .position-btn.active {
+            background: var(--color-primary);
+            color: white;
+            border-color: var(--color-primary);
+        }
+
+        .preview-section {
+            background: var(--color-surface);
+            border-radius: var(--radius-lg);
+            border: 1px solid var(--color-border);
+            padding: var(--space-24);
+            margin-bottom: var(--space-24);
+            box-shadow: var(--shadow-sm);
+        }
+
+        .preview-label {
+            font-weight: 600;
+            font-size: 14px;
+            margin-bottom: var(--space-16);
+            color: var(--color-slate-900);
+        }
+
+        .preview-container {
+            background: var(--color-gray-200);
+            border-radius: var(--radius-base);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 300px;
+            max-height: 500px;
+            overflow: auto;
+            border: 1px dashed var(--color-border);
+        }
+
+        .preview-container img,
+        .preview-container video {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+
+        canvas {
+            display: none;
+        }
+
+        .button-group {
+            display: flex;
+            gap: var(--space-12);
+            margin-top: var(--space-24);
+        }
+
+        button {
+            padding: var(--space-12) var(--space-20);
+            border: none;
+            border-radius: var(--radius-base);
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 150ms ease;
+        }
+
+        .btn-primary {
+            background: var(--color-primary);
+            color: white;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background: var(--color-primary-hover);
+        }
+
+        .btn-secondary {
+            background: var(--color-gray-200);
+            color: var(--color-text);
+            border: 1px solid var(--color-border);
+        }
+
+        .btn-secondary:hover:not(:disabled) {
+            background: var(--color-gray-300);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .info-box {
+            background: rgba(33, 128, 141, 0.08);
+            border-left: 4px solid var(--color-primary);
+            padding: var(--space-12) var(--space-16);
+            border-radius: var(--radius-base);
+            font-size: 13px;
+            color: var(--color-text-secondary);
+            margin-bottom: var(--space-16);
+        }
+
+        .error-box {
+            background: rgba(192, 21, 47, 0.08);
+            border-left: 4px solid var(--color-error);
+            padding: var(--space-12) var(--space-16);
+            border-radius: var(--radius-base);
+            font-size: 13px;
+            color: var(--color-error);
+            margin-bottom: var(--space-16);
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .status-message {
+            font-size: 13px;
+            margin-top: var(--space-12);
+            padding: var(--space-12);
+            border-radius: var(--radius-base);
+            background: rgba(33, 128, 141, 0.1);
+            color: var(--color-primary);
+        }
+
+        .loading {
+            display: inline-block;
+            width: 14px;
+            height: 14px;
+            border: 2px solid rgba(33, 128, 141, 0.3);
+            border-top-color: var(--color-primary);
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .platform-safe-zones {
+            font-size: 12px;
+            color: var(--color-text-secondary);
+            margin-top: var(--space-8);
+            padding: var(--space-8);
+            background: var(--color-gray-200);
+            border-radius: var(--radius-base);
+        }
+
+        .platform-safe-zones strong {
+            display: block;
+            margin-bottom: var(--space-4);
+            color: var(--color-text);
+        }
+
+        @media (max-width: 768px) {
+            .controls-grid {
+                grid-template-columns: 1fr;
+            }
+
+            h1 {
+                font-size: 24px;
+            }
+
+            .button-group {
+                flex-direction: column;
+            }
+
+            button {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🎨 Watermark Manager</h1>
+            <p class="subtitle">Локальное добавление водяных знаков к изображениям и видео</p>
+        </header>
+
+        <div class="form-section">
+            <h2>1. Загрузить водяной знак</h2>
+            <div class="form-group">
+                <label for="watermarkFile">Файл водяного знака (PNG, JPG)</label>
+                <input type="file" id="watermarkFile" accept="image/*" />
+                <div class="platform-safe-zones">
+                    <strong>Рекомендуемые форматы:</strong>
+                    PNG с прозрачностью - оптимально для всех платформ
+                </div>
+            </div>
+        </div>
+
+        <div class="form-section">
+            <h2>2. Выбрать файл для обработки</h2>
+            <div class="form-group">
+                <label for="contentFile">Изображение или видео</label>
+                <input type="file" id="contentFile" accept="image/*,video/*" />
+            </div>
+        </div>
+
+        <div class="form-section">
+            <h2>3. Выбрать платформу публикации</h2>
+            <div class="form-group">
+                <label for="platform">Социальная сеть / Платформа</label>
+                <select id="platform">
+                    <option value="">-- Выберите платформу --</option>
+                    <option value="instagram">Instagram</option>
+                    <option value="tiktok">TikTok</option>
+                    <option value="youtube">YouTube</option>
+                    <option value="facebook">Facebook</option>
+                    <option value="vimeo">Vimeo</option>
+                    <option value="custom">Пользовательское</option>
+                </select>
+                <div class="platform-safe-zones" id="safeZonesInfo"></div>
+            </div>
+        </div>
+
+        <div class="form-section">
+            <h2>4. Выбрать положение водяного знака</h2>
+            <div class="form-group">
+                <label>Позиция</label>
+                <div class="position-grid">
+                    <button type="button" class="position-btn" data-position="top-left">↖ Верх-Лево</button>
+                    <button type="button" class="position-btn" data-position="top-center">⬆ Верх-Центр</button>
+                    <button type="button" class="position-btn" data-position="top-right">↗ Верх-Право</button>
+                    <button type="button" class="position-btn" data-position="center-left">⬅ Центр-Лево</button>
+                    <button type="button" class="position-btn" data-position="center">⊙ Центр</button>
+                    <button type="button" class="position-btn" data-position="center-right">➜ Центр-Право</button>
+                    <button type="button" class="position-btn" data-position="bottom-left">↙ Низ-Лево</button>
+                    <button type="button" class="position-btn" data-position="bottom-center">⬇ Низ-Центр</button>
+                    <button type="button" class="position-btn" data-position="bottom-right">↘ Низ-Право</button>
+                </div>
+            </div>
+
+            <div class="controls-grid">
+                <div class="form-group">
+                    <label for="opacity">Прозрачность (%)</label>
+                    <input type="range" id="opacity" min="0" max="100" value="100" />
+                    <span id="opacityValue">100%</span>
+                </div>
+                <div class="form-group">
+                    <label for="scale">Масштаб (%)</label>
+                    <input type="range" id="scale" min="5" max="50" value="15" />
+                    <span id="scaleValue">15%</span>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="margin">Отступ от края (px)</label>
+                <input type="number" id="margin" min="0" max="100" value="20" />
+            </div>
+        </div>
+
+        <div class="preview-section">
+            <div class="preview-label">Предпросмотр</div>
+            <div class="preview-container" id="previewContainer">
+                <span style="color: var(--color-text-secondary);">Загрузите изображение/видео для предпросмотра</span>
+            </div>
+        </div>
+
+        <div class="button-group">
+            <button class="btn-primary" id="processBtn">5. Начать обработку</button>
+            <button class="btn-secondary" id="downloadBtn" disabled>6. Скачать результат</button>
+        </div>
+
+        <div id="statusMessage" class="hidden"></div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+
+    <script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.6/dist/ffmpeg.min.js"></script>
+
+    <script>
+        const { FFmpeg, fetchFile } = FFmpeg;
+        const ffmpeg = new FFmpeg.FFmpeg();
+
+        let watermarkImg = null;
+        let contentFile = null;
+        let processedBlob = null;
+        let contentType = null;
+
+        const elements = {
+            watermarkFile: document.getElementById('watermarkFile'),
+            contentFile: document.getElementById('contentFile'),
+            platform: document.getElementById('platform'),
+            positionBtns: document.querySelectorAll('.position-btn'),
+            opacity: document.getElementById('opacity'),
+            scale: document.getElementById('scale'),
+            margin: document.getElementById('margin'),
+            processBtn: document.getElementById('processBtn'),
+            downloadBtn: document.getElementById('downloadBtn'),
+            previewContainer: document.getElementById('previewContainer'),
+            statusMessage: document.getElementById('statusMessage'),
+            opacityValue: document.getElementById('opacityValue'),
+            scaleValue: document.getElementById('scaleValue'),
+            safeZonesInfo: document.getElementById('safeZonesInfo'),
+            canvas: document.getElementById('canvas')
+        };
+
+        let selectedPosition = 'bottom-right';
+
+        const platformInfo = {
+            instagram: {
+                name: 'Instagram',
+                zones: 'Избегайте верхней части (иконки), нижней части (подпись), боковых краев'
+            },
+            tiktok: {
+                name: 'TikTok',
+                zones: 'Верхняя часть (UI), нижняя часть (комментарии), слева (следующее видео)'
+            },
+            youtube: {
+                name: 'YouTube',
+                zones: 'Нижняя часть экрана и боковые края для плеера'
+            },
+            facebook: {
+                name: 'Facebook',
+                zones: 'Верхние углы (интерфейс), боковые части (сайдбар на десктопе)'
+            },
+            vimeo: {
+                name: 'Vimeo',
+                zones: 'Нижняя часть (видеоплеер), логотип Vimeo'
+            },
+            custom: {
+                name: 'Пользовательское',
+                zones: 'Выберите позицию на ваше усмотрение'
+            }
+        };
+
+        // Загрузка водяного знака
+        elements.watermarkFile.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        watermarkImg = img;
+                        showStatus('✓ Водяной знак загружен');
+                    };
+                    img.src = event.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // Загрузка контента
+        elements.contentFile.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                contentFile = file;
+                contentType = file.type.includes('image') ? 'image' : 'video';
+                showPreview(file);
+                showStatus('✓ Файл загружен: ' + file.name);
+            }
+        });
+
+        // Выбор платформы
+        elements.platform.addEventListener('change', (e) => {
+            const platform = e.target.value;
+            if (platform && platformInfo[platform]) {
+                const info = platformInfo[platform];
+                elements.safeZonesInfo.innerHTML = `
+                    <strong>${info.name}</strong>
+                    <span>${info.zones}</span>
+                `;
+            } else {
+                elements.safeZonesInfo.innerHTML = '';
+            }
+        });
+
+        // Выбор позиции
+        elements.positionBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                elements.positionBtns.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                selectedPosition = btn.dataset.position;
+                if (contentFile) updatePreview();
+            });
+        });
+
+        // Установка начальной позиции
+        document.querySelector('[data-position="bottom-right"]').classList.add('active');
+
+        // Слайдеры
+        elements.opacity.addEventListener('input', (e) => {
+            elements.opacityValue.textContent = e.target.value + '%';
+            if (contentFile) updatePreview();
+        });
+
+        elements.scale.addEventListener('input', (e) => {
+            elements.scaleValue.textContent = e.target.value + '%';
+            if (contentFile) updatePreview();
+        });
+
+        elements.margin.addEventListener('change', () => {
+            if (contentFile) updatePreview();
+        });
+
+        function showPreview(file) {
+            if (contentType === 'image') {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = document.createElement('img');
+                    img.src = e.target.result;
+                    elements.previewContainer.innerHTML = '';
+                    elements.previewContainer.appendChild(img);
+                    updatePreview();
+                };
+                reader.readAsDataURL(file);
+            } else {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const video = document.createElement('video');
+                    video.src = e.target.result;
+                    video.controls = true;
+                    elements.previewContainer.innerHTML = '';
+                    elements.previewContainer.appendChild(video);
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function updatePreview() {
+            if (contentType !== 'image' || !watermarkImg) return;
+
+            const img = elements.previewContainer.querySelector('img');
+            if (!img) return;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext('2d');
+
+            ctx.drawImage(img, 0, 0);
+
+            if (watermarkImg) {
+                const scale = parseInt(elements.scale.value) / 100;
+                const wmWidth = canvas.width * scale;
+                const wmHeight = (wmWidth / watermarkImg.width) * watermarkImg.height;
+                const margin = parseInt(elements.margin.value);
+                const opacity = parseInt(elements.opacity.value) / 100;
+
+                const pos = getPosition(canvas.width, canvas.height, wmWidth, wmHeight, margin, selectedPosition);
+
+                ctx.globalAlpha = opacity;
+                ctx.drawImage(watermarkImg, pos.x, pos.y, wmWidth, wmHeight);
+                ctx.globalAlpha = 1.0;
+            }
+
+            const previewImg = elements.previewContainer.querySelector('img');
+            previewImg.src = canvas.toDataURL();
+        }
+
+        function getPosition(w, h, wmW, wmH, margin, position) {
+            const positions = {
+                'top-left': { x: margin, y: margin },
+                'top-center': { x: (w - wmW) / 2, y: margin },
+                'top-right': { x: w - wmW - margin, y: margin },
+                'center-left': { x: margin, y: (h - wmH) / 2 },
+                'center': { x: (w - wmW) / 2, y: (h - wmH) / 2 },
+                'center-right': { x: w - wmW - margin, y: (h - wmH) / 2 },
+                'bottom-left': { x: margin, y: h - wmH - margin },
+                'bottom-center': { x: (w - wmW) / 2, y: h - wmH - margin },
+                'bottom-right': { x: w - wmW - margin, y: h - wmH - margin }
+            };
+            return positions[position] || positions['bottom-right'];
+        }
+
+        elements.processBtn.addEventListener('click', async () => {
+            if (!watermarkImg || !contentFile) {
+                showStatus('⚠ Загрузите водяной знак и файл контента', 'error');
+                return;
+            }
+
+            elements.processBtn.disabled = true;
+            showStatus('⏳ Обработка файла...');
+
+            try {
+                if (contentType === 'image') {
+                    await processImage();
+                } else {
+                    await processVideo();
+                }
+            } catch (error) {
+                showStatus('❌ Ошибка: ' + error.message, 'error');
+                elements.processBtn.disabled = false;
+            }
+        });
+
+        async function processImage() {
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = elements.canvas;
+                    canvas.width = img.naturalWidth;
+                    canvas.height = img.naturalHeight;
+                    const ctx = canvas.getContext('2d');
+
+                    ctx.drawImage(img, 0, 0);
+
+                    const scale = parseInt(elements.scale.value) / 100;
+                    const wmWidth = canvas.width * scale;
+                    const wmHeight = (wmWidth / watermarkImg.width) * watermarkImg.height;
+                    const margin = parseInt(elements.margin.value);
+                    const opacity = parseInt(elements.opacity.value) / 100;
+
+                    const pos = getPosition(canvas.width, canvas.height, wmWidth, wmHeight, margin, selectedPosition);
+
+                    ctx.globalAlpha = opacity;
+                    ctx.drawImage(watermarkImg, pos.x, pos.y, wmWidth, wmHeight);
+                    ctx.globalAlpha = 1.0;
+
+                    canvas.toBlob((blob) => {
+                        processedBlob = blob;
+                        elements.downloadBtn.disabled = false;
+                        showStatus('✓ Изображение готово к скачиванию');
+                        elements.processBtn.disabled = false;
+                    }, 'image/jpeg', 0.95);
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(contentFile);
+        }
+
+        async function processVideo() {
+            try {
+                if (!ffmpeg.isLoaded()) {
+                    showStatus('⏳ Инициализация FFmpeg...');
+                    await ffmpeg.load();
+                }
+
+                showStatus('⏳ Подготовка файлов...');
+
+                const videoData = await fetchFile(contentFile);
+                await ffmpeg.writeFile('input.mp4', videoData);
+
+                const wmCanvas = document.createElement('canvas');
+                wmCanvas.width = 200;
+                wmCanvas.height = (200 / watermarkImg.width) * watermarkImg.height;
+                const wmCtx = wmCanvas.getContext('2d');
+                wmCtx.drawImage(watermarkImg, 0, 0, wmCanvas.width, wmCanvas.height);
+
+                const wmData = wmCanvas.toDataURL('image/png').split(',')[1];
+                const wmBinary = atob(wmData);
+                const wmArray = new Uint8Array(wmBinary.length);
+                for (let i = 0; i < wmBinary.length; i++) {
+                    wmArray[i] = wmBinary.charCodeAt(i);
+                }
+                await ffmpeg.writeFile('watermark.png', wmArray);
+
+                const scale = parseInt(elements.scale.value) / 100;
+                const opacity = parseInt(elements.opacity.value) / 100;
+                const margin = parseInt(elements.margin.value);
+
+                const posMap = {
+                    'top-left': `${margin}:${margin}`,
+                    'top-center': `(main_w-overlay_w)/2:${margin}`,
+                    'top-right': `main_w-overlay_w-${margin}:${margin}`,
+                    'center-left': `${margin}:(main_h-overlay_h)/2`,
+                    'center': `(main_w-overlay_w)/2:(main_h-overlay_h)/2`,
+                    'center-right': `main_w-overlay_w-${margin}:(main_h-overlay_h)/2`,
+                    'bottom-left': `${margin}:main_h-overlay_h-${margin}`,
+                    'bottom-center': `(main_w-overlay_w)/2:main_h-overlay_h-${margin}`,
+                    'bottom-right': `main_w-overlay_w-${margin}:main_h-overlay_h-${margin}`
+                };
+
+                const position = posMap[selectedPosition] || posMap['bottom-right'];
+
+                showStatus('⏳ Добавление водяного знака к видео...');
+
+                await ffmpeg.exec([
+                    '-i', 'input.mp4',
+                    '-i', 'watermark.png',
+                    '-filter_complex', `[0:v][1:v]scale=iw*${scale}:ih*${scale}[watermark];[0:v][watermark]overlay=${position}:alpha=${opacity}`,
+                    '-c:a', 'copy',
+                    '-y',
+                    'output.mp4'
+                ]);
+
+                const data = await ffmpeg.readFile('output.mp4');
+                processedBlob = new Blob([data.buffer], { type: 'video/mp4' });
+
+                await ffmpeg.deleteFile('input.mp4');
+                await ffmpeg.deleteFile('watermark.png');
+                await ffmpeg.deleteFile('output.mp4');
+
+                elements.downloadBtn.disabled = false;
+                showStatus('✓ Видео готово к скачиванию');
+                elements.processBtn.disabled = false;
+            } catch (error) {
+                throw new Error('Ошибка при обработке видео: ' + error.message);
+            }
+        }
+
+        elements.downloadBtn.addEventListener('click', () => {
+            if (processedBlob) {
+                const extension = contentType === 'image' ? 'jpg' : 'mp4';
+                const filename = `watermarked-${Date.now()}.${extension}`;
+                const url = URL.createObjectURL(processedBlob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showStatus('✓ Файл скачан: ' + filename);
+            }
+        });
+
+        function showStatus(message, type = 'info') {
+            elements.statusMessage.textContent = message;
+            elements.statusMessage.className = type === 'error' ? 'error-box' : 'info-box';
+            elements.statusMessage.classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
