@@ -32,7 +32,7 @@
     button.primary:disabled { opacity:.5; cursor:not-allowed; }
     .muted { font-size: 12px; opacity:.8; line-height: 1.35; }
     .previewWrap { display:grid; gap: 12px; }
-    canvas, video, img {
+    canvas {
       width: 100%; border-radius: 14px; border: 1px solid #2a2f45; background:#0e1020;
     }
     .status { font-size: 12px; white-space: pre-wrap; background:#0e1020; border: 1px solid #2a2f45; border-radius: 12px; padding: 10px; }
@@ -47,7 +47,8 @@
     <div class="grid">
       <div class="card">
         <div class="muted">
-          Файлы обрабатываются <b>локально в браузере</b>. Видео — через ffmpeg.wasm (может быть медленно на больших файлах).
+          Файлы обрабатываются <b>локально в браузере</b>.
+          Видео — через <b>ffmpeg.wasm (ESM)</b> (может быть медленно на больших файлах).
         </div>
 
         <label>1) Загрузить изображение водяного знака (PNG с прозрачностью)</label>
@@ -67,6 +68,7 @@
 
         <label>4) Место watermark (9 позиций, с учётом safe-зон)</label>
         <div class="pos" id="posGrid"></div>
+
         <div class="row">
           <div>
             <label>Размер watermark (% от ширины)</label>
@@ -96,7 +98,7 @@
 
       <div class="card previewWrap">
         <div class="muted">
-          Превью с безопасными зонами (пунктир) + примерным положением watermark (квадратик).  
+          Превью с безопасными зонами (пунктир) + примерным положением watermark.
           Для видео — это композиционный предпросмотр; реальный рендер будет после “Начать”.
         </div>
 
@@ -105,7 +107,7 @@
         <div class="status" id="status">Статус: ждём файлы…</div>
 
         <div class="muted">
-          Подсказка: лучше использовать watermark PNG с прозрачным фоном.
+          Подсказка: watermark лучше PNG с прозрачным фоном.
         </div>
       </div>
     </div>
@@ -151,7 +153,7 @@
     function setStatus(msg){ statusEl.textContent = "Статус: " + msg; }
 
     // --- Safe zones presets (percent of width/height) ---
-    // These are practical "watermark-safe" margins to avoid UI overlays.
+    // Практичные "водяные" safe-отступы, чтобы watermark не залезал под UI.
     const SAFE = {
       universal: { top: 0.10, right: 0.18, bottom: 0.18, left: 0.06 },
       tiktok:    { top: 0.10, right: 0.22, bottom: 0.20, left: 0.06 },
@@ -167,6 +169,9 @@
     let outputBlob = null;       // Blob
     let outputName = null;
 
+    // ffmpeg availability cache
+    let ffmpegAvailable = null; // null=не проверяли, true/false=результат проверки
+
     // --- Helpers ---
     function clamp(v,min,max){ return Math.max(min, Math.min(max, v)); }
 
@@ -180,6 +185,46 @@
 
     function canStart(){
       startBtn.disabled = !(wmImg && mediaBlob && mediaType);
+    }
+
+    function warnFFmpegUnavailable(reason = "") {
+      const extra = reason ? ("\n\nДетали: " + reason) : "";
+      setStatus(
+        "Не удалось загрузить видео-движок ffmpeg.wasm.\n" +
+        "Видео обработать в этом браузере сейчас нельзя — изображения продолжат работать.\n\n" +
+        "Что можно сделать:\n" +
+        "• Попробовать другой браузер (Chrome/Edge).\n" +
+        "• Отключить VPN/AdBlock для страницы.\n" +
+        "• Перезагрузить страницу.\n" +
+        "• Использовать более короткое/лёгкое видео." +
+        extra
+      );
+    }
+
+    async function loadFFmpegESM() {
+      if (ffmpegAvailable === true) return { ok: true, ...(window.__ffm || {}) };
+      if (ffmpegAvailable === false) return { ok: false, error: new Error("ffmpeg ранее не загрузился") };
+
+      try {
+        // Важно: ESM версии — корректны для import()
+        const { FFmpeg } = await import("https://unpkg.com/@ffmpeg/ffmpeg@0.12.6/dist/esm/index.js");
+        const { fetchFile } = await import("https://unpkg.com/@ffmpeg/util@0.12.1/dist/esm/index.js");
+
+        const ffmpeg = new FFmpeg();
+
+        await ffmpeg.load({
+          coreURL: "https://unpkg.com/@ffmpeg/core@0.12.6/dist/ffmpeg-core.js",
+          wasmURL: "https://unpkg.com/@ffmpeg/core@0.12.6/dist/ffmpeg-core.wasm",
+        });
+
+        ffmpegAvailable = true;
+        // кешируем, чтобы не перезагружать при каждом рендере
+        window.__ffm = { ffmpeg, fetchFile };
+        return { ok: true, ffmpeg, fetchFile };
+      } catch (e) {
+        ffmpegAvailable = false;
+        return { ok: false, error: e };
+      }
     }
 
     // Draw preview mock (no heavy decoding for video)
@@ -315,7 +360,7 @@
       x = clamp(x, safeX + pad, safeX + safeW - wmW - pad);
       y = clamp(y, safeY + pad, safeY + safeH - wmH - pad);
 
-      return { x: Math.round(x), y: Math.round(y), safe: {safeX,safeY,safeW,safeH} };
+      return { x: Math.round(x), y: Math.round(y) };
     }
 
     // --- Image processing (Canvas) ---
@@ -340,7 +385,6 @@
       octx.drawImage(wmImg, x, y, wmTargetW, wmTargetH);
       octx.globalAlpha = 1;
 
-      // Output type: PNG (если исходник png/webp) иначе jpeg
       const preferPng = (file.type === "image/png" || file.type === "image/webp");
       const mime = preferPng ? "image/png" : "image/jpeg";
       const quality = 0.92;
@@ -348,49 +392,54 @@
       return await new Promise((resolve) => out.toBlob(resolve, mime, quality));
     }
 
-    // --- Video processing (ffmpeg.wasm) ---
+    // --- Video processing (ffmpeg.wasm ESM + fallback) ---
     async function processVideo(){
-      // Load ffmpeg.wasm from CDN (no build step needed)
-      setStatus("Загружаю ffmpeg.wasm… (первый раз может быть дольше)");
-      const { createFFmpeg, fetchFile } = await import("https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/ffmpeg.min.js");
+      setStatus("Загружаю ffmpeg.wasm… (первый запуск может занять время)");
 
-      const ffmpeg = createFFmpeg({
-        log: true,
-        corePath: "https://unpkg.com/@ffmpeg/core@0.12.6/dist/ffmpeg-core.js",
-      });
+      const loaded = await loadFFmpegESM();
+      if (!loaded.ok) {
+        console.error(loaded.error);
+        warnFFmpegUnavailable(loaded.error?.message || String(loaded.error || ""));
+        throw new Error("FFmpeg unavailable");
+      }
 
-      ffmpeg.setLogger(({ type, message }) => {
-        if (type === "fferr" || type === "ffout") {
-          // показываем последние строки, чтобы не засорять
-          if (message?.includes("frame=") || message?.includes("time=")) setStatus("Рендер видео…\n" + message);
-        }
-      });
+      const { ffmpeg, fetchFile } = loaded;
 
-      await ffmpeg.load();
+      // прогресс (если поддерживается)
+      try {
+        ffmpeg.on("progress", ({ progress, time }) => {
+          const p = Math.round((progress || 0) * 100);
+          setStatus(`Рендер видео… ${p}%\n` + (time ? `time=${time}` : ""));
+        });
+      } catch (_) {}
 
-      // Write inputs
-      const inName = "input" + (mediaBlob.name.includes(".") ? mediaBlob.name.slice(mediaBlob.name.lastIndexOf(".")) : ".mp4");
-      const wmName = "wm.png"; // сделаем watermark png (как есть)
+      // Записываем входные файлы в виртуальную FS
+      const inExt = (mediaBlob.name.match(/\.[^.]+$/)?.[0]) || ".mp4";
+      const inName = "input" + inExt.toLowerCase();
+      const wmName = "wm.png";
 
-      ffmpeg.FS("writeFile", inName, await fetchFile(mediaBlob));
-      // watermark: берём исходный файл watermark (перекодируем в png при необходимости через canvas)
+      await ffmpeg.writeFile(inName, await fetchFile(mediaBlob));
+
+      // watermark -> png (гарантируем PNG)
       const wmCanvas = document.createElement("canvas");
       wmCanvas.width = wmImg.naturalWidth;
       wmCanvas.height = wmImg.naturalHeight;
       const wctx = wmCanvas.getContext("2d");
       wctx.drawImage(wmImg, 0, 0);
       const wmBlob = await new Promise(r => wmCanvas.toBlob(r, "image/png"));
-      ffmpeg.FS("writeFile", wmName, await fetchFile(wmBlob));
+      await ffmpeg.writeFile(wmName, await fetchFile(wmBlob));
 
-      // Determine base dimensions (decode via <video> metadata quickly)
+      // Быстро узнаём размеры видео через metadata
       const tmpUrl = URL.createObjectURL(mediaBlob);
       const v = document.createElement("video");
       v.preload = "metadata";
       v.src = tmpUrl;
+
       await new Promise((res, rej) => {
         v.onloadedmetadata = () => res();
-        v.onerror = () => rej(new Error("metadata error"));
+        v.onerror = () => rej(new Error("Не удалось прочитать метаданные видео"));
       });
+
       URL.revokeObjectURL(tmpUrl);
 
       const baseW = v.videoWidth || 1080;
@@ -406,13 +455,9 @@
       const outName = "output.mp4";
       const alpha = (parseInt(wmOpacity.value,10)/100).toFixed(3);
 
-      // Filter:
-      // 1) scale watermark to target size
-      // 2) apply alpha via colorchannelmixer
-      // 3) overlay at x,y
-      // Re-encode to H.264/AAC
-      setStatus("Рендер видео… (локально, может занять время)");
-      await ffmpeg.run(
+      setStatus("Рендер видео… (локально, может быть медленно)");
+
+      await ffmpeg.exec([
         "-i", inName,
         "-i", wmName,
         "-filter_complex",
@@ -424,22 +469,32 @@
         "-b:a", "128k",
         "-movflags", "+faststart",
         outName
-      );
+      ]);
 
-      const data = ffmpeg.FS("readFile", outName);
+      const data = await ffmpeg.readFile(outName);
       return new Blob([data.buffer], { type: "video/mp4" });
     }
 
     startBtn.onclick = async () => {
       if (!(wmImg && mediaBlob && mediaType)) return;
 
-      // Basic safety checks
+      // мягкие предупреждения по весу
       const sizeMB = mediaBlob.size / 1024 / 1024;
       if (mediaType === "image" && sizeMB > 25) {
         setStatus("Предупреждение: изображение > 25 МБ, может упереться в память браузера.\nПробую обработать…");
       }
       if (mediaType === "video" && sizeMB > 200) {
         setStatus("Предупреждение: видео > 200 МБ. ffmpeg.wasm может быть очень медленным/упасть по памяти.\nПробую обработать…");
+      }
+
+      // fallback заранее: если видео и ffmpeg не грузится — покажем предупреждение и выйдем
+      if (mediaType === "video") {
+        const probe = await loadFFmpegESM();
+        if (!probe.ok) {
+          console.error(probe.error);
+          warnFFmpegUnavailable(probe.error?.message || String(probe.error || ""));
+          return;
+        }
       }
 
       startBtn.disabled = true;
@@ -450,7 +505,8 @@
         if (mediaType === "image") {
           setStatus("Обрабатываю изображение…");
           outputBlob = await processImage();
-          outputName = (mediaBlob.name.replace(/\.[^.]+$/, "") || "image") + "_wm" + (outputBlob.type==="image/png"?".png":".jpg");
+          outputName = (mediaBlob.name.replace(/\.[^.]+$/, "") || "image") +
+                       "_wm" + (outputBlob.type==="image/png"?".png":".jpg");
           setStatus("Готово: изображение обработано.");
         } else {
           outputBlob = await processVideo();
@@ -461,7 +517,12 @@
         downloadBtn.disabled = false;
       } catch(e){
         console.error(e);
-        setStatus("Ошибка: " + (e?.message || e));
+        // если это был "FFmpeg unavailable" — статус уже выставлен warnFFmpegUnavailable
+        if (String(e?.message || "").includes("FFmpeg unavailable")) {
+          // ничего не делаем
+        } else {
+          setStatus("Ошибка: " + (e?.message || e));
+        }
       } finally {
         startBtn.disabled = false;
       }
